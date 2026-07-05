@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stopwatch</title>
+    <style>
+      :root {
+        --bg: #0f1724;
+        --card: #0b1220;
+        --accent: #06b6d4;
+        --muted: #94a3b8;
+        --glass: rgba(255, 255, 255, 0.03);
+      }
+      * {
+        box-sizing: border-box;
+        font-family:
+          Inter,
+          system-ui,
+          Segoe UI,
+          Roboto,
+          "Helvetica Neue",
+          Arial;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: linear-gradient(180deg, var(--bg), #061021);
+        color: #e6eef6;
+        font-size: 18px;
+      }
+      .wrap {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 32px;
+      }
+      .card {
+        width: 420px;
+        background: var(--card);
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 6px 30px rgba(2, 6, 23, 0.6);
+        backdrop-filter: blur(6px);
+      }
+      .time {
+        font-size: 60px;
+        font-weight: 700;
+        text-align: center;
+        letter-spacing: 1px;
+        margin: 8px 0;
+        color: var(--accent);
+      }
+      .sub {
+        color: var(--muted);
+        text-align: center;
+        margin-bottom: 14px;
+        font-size: 15px;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        margin-bottom: 14px;
+      }
+      button {
+        background: var(--glass);
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        color: inherit;
+        padding: 12px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn-start {
+        background: linear-gradient(90deg, #01303a66, #05343b44);
+        border: 1px solid rgba(6, 182, 212, 0.12);
+        color: var(--accent);
+      }
+      .btn-lap {
+        background: transparent;
+        border: 1px dashed rgba(255, 255, 255, 0.04);
+      }
+      .laps {
+        max-height: 220px;
+        overflow: auto;
+        border-top: 1px solid rgba(255, 255, 255, 0.02);
+        margin-top: 8px;
+        padding-top: 12px;
+      }
+      .lap {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 10px;
+        border-radius: 6px;
+        margin-bottom: 8px;
+        background: rgba(255, 255, 255, 0.01);
+        font-size: 14px;
+      }
+      .lap strong {
+        color: var(--accent);
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      @media (max-width: 440px) {
+        .card {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card" role="application" aria-label="Stopwatch">
+        <div class="time" id="display">00:00.00</div>
+        <div class="sub">
+          Precision: centiseconds · Keys: Space=start/pause · L=lap · R=reset
+        </div>
+
+        <div class="controls" role="group" aria-label="Controls">
+          <button id="startPause" class="btn-start">Start</button>
+          <button id="lapBtn" class="btn-lap" disabled>Lap</button>
+          <button id="resetBtn">Reset</button>
+        </div>
+
+        <div class="laps" id="laps" aria-live="polite"></div>
+        <div class="footer">
+          <div id="lapCount">Laps: 0</div>
+          <div id="bestSplit"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Stopwatch using performance.now + requestAnimationFrame
+      const display = document.getElementById("display");
+      const startPause = document.getElementById("startPause");
+      const lapBtn = document.getElementById("lapBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const lapsEl = document.getElementById("laps");
+      const lapCountEl = document.getElementById("lapCount");
+      const bestSplitEl = document.getElementById("bestSplit");
+
+      let running = false;
+      let startTime = 0;
+      let elapsedBefore = 0;
+      let rafId = null;
+      let laps = []; // {time: ms, delta: ms}
+
+      function nowMs() {
+        return performance.now();
+      }
+
+      function elapsedNow() {
+        return running ? nowMs() - startTime + elapsedBefore : elapsedBefore;
+      }
+
+      function formatTime(ms) {
+        const totalCs = Math.floor(ms / 10); // centiseconds
+        const cs = totalCs % 100;
+        const totalSec = Math.floor(totalCs / 100);
+        const seconds = totalSec % 60;
+        const minutes = Math.floor(totalSec / 60);
+        return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+      }
+
+      function renderDisplay() {
+        display.textContent = formatTime(elapsedNow());
+      }
+
+      function tick() {
+        renderDisplay();
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function updateButtons() {
+        startPause.textContent = running ? "Pause" : "Start";
+        lapBtn.disabled = !running;
+        resetBtn.disabled =
+          running === false && elapsedBefore === 0 && laps.length === 0;
+      }
+
+      function start() {
+        if (running) return;
+        startTime = nowMs();
+        running = true;
+        rafId = requestAnimationFrame(tick);
+        updateButtons();
+      }
+
+      function pause() {
+        if (!running) return;
+        elapsedBefore += nowMs() - startTime;
+        running = false;
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        renderDisplay();
+        updateButtons();
+      }
+
+      function reset() {
+        running && pause();
+        elapsedBefore = 0;
+        laps = [];
+        lapsEl.innerHTML = "";
+        lapCountEl.textContent = "Laps: 0";
+        bestSplitEl.textContent = "";
+        renderDisplay();
+        updateButtons();
+      }
+
+      function lap() {
+        if (!running) return;
+        const total = elapsedNow();
+        const prevTotal = laps.length ? laps[laps.length - 1].time : 0;
+        const delta = total - prevTotal;
+        const entry = { time: total, delta };
+        laps.push(entry);
+        renderLaps();
+        updateButtons();
+      }
+
+      function renderLaps() {
+        lapsEl.innerHTML = "";
+        // show newest first
+        let best = null;
+        for (let i = laps.length - 1; i >= 0; i--) {
+          const idx = i + 1;
+          const item = laps[i];
+          const el = document.createElement("div");
+          el.className = "lap";
+          el.innerHTML = `<div><strong>Lap ${idx}</strong></div><div>${formatTime(item.delta)} <span style="color:var(--muted)">/ ${formatTime(item.time)}</span></div>`;
+          lapsEl.appendChild(el);
+          if (best === null || item.delta < best) best = item.delta;
+        }
+        lapCountEl.textContent = `Laps: ${laps.length}`;
+        bestSplitEl.textContent =
+          best !== null ? `Best: ${formatTime(best)}` : "";
+      }
+
+      // Controls
+      startPause.addEventListener("click", () => {
+        running ? pause() : start();
+      });
+      lapBtn.addEventListener("click", lap);
+      resetBtn.addEventListener("click", reset);
+
+      // Keyboard shortcuts
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          running ? pause() : start();
+        }
+        if (e.key.toLowerCase() === "l") {
+          lap();
+        }
+        if (e.key.toLowerCase() === "r") {
+          reset();
+        }
+      });
+
+      // initialize
+      renderDisplay();
+      updateButtons();
+    </script>
+  </body>
+</html>
